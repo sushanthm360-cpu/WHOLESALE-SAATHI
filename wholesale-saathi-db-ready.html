@@ -1,0 +1,992 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wholesale Saathi | Live Database App • Backend Dashboard • Delivery Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <!-- Leaflet Live Map -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- Supabase JS SDK (Real Cloud Postgres Database) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            display: ['Plus Jakarta Sans', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    #liveTrackerMap { height: 290px; width: 100%; border-radius: 1rem; z-index: 1; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-stone-50 text-slate-900 font-sans antialiased">
+
+  <!-- Top Navigation & 3 Portal Links -->
+  <header class="sticky top-0 z-40 bg-slate-950 text-white border-b border-slate-800 shadow-md">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-emerald-500 text-slate-950 font-display font-extrabold flex items-center justify-center text-base">
+          WS
+        </div>
+        <div>
+          <span class="font-display font-extrabold text-base sm:text-lg tracking-tight">Wholesale <span class="text-emerald-400">Saathi</span></span>
+          <span id="dbModeIndicator" class="block text-[10px] text-amber-300 font-semibold">DB Mode: Local Sync (Connect Cloud DB in Backend)</span>
+        </div>
+      </div>
+
+      <!-- 3 Portal Links -->
+      <div class="flex items-center gap-1.5 sm:gap-2 bg-slate-900 p-1 rounded-xl border border-slate-800">
+        <button onclick="switchPortal('customer')" id="tabCustomer" class="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-emerald-500 text-slate-950 cursor-pointer">
+          1. Customer App
+        </button>
+        <button onclick="switchPortal('admin')" id="tabAdmin" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-300 hover:text-white cursor-pointer">
+          2. Backend & DB
+        </button>
+        <button onclick="switchPortal('delivery')" id="tabDelivery" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-300 hover:text-white cursor-pointer">
+          3. Delivery Agent
+        </button>
+      </div>
+
+      <!-- User Profile / Sign Up -->
+      <div class="flex items-center gap-2">
+        <div class="text-xs bg-slate-900 border border-slate-700 px-3 py-1.5 rounded-xl flex items-center gap-2">
+          <span id="headerUserName" class="font-bold text-emerald-300">Guest</span>
+          <span id="headerPassStatus" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-800 text-slate-300">Regular (₹0)</span>
+        </div>
+        <button onclick="openAuthModal()" class="px-3 py-1.5 rounded-xl bg-white text-slate-950 hover:bg-emerald-100 text-xs font-extrabold cursor-pointer">
+          Sign Up / Address
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast Banner -->
+  <div id="toastBanner" class="fixed bottom-5 right-5 z-50 hidden max-w-sm bg-slate-900 text-white border border-emerald-500/40 px-4 py-3 rounded-2xl shadow-2xl text-xs font-semibold flex items-center gap-2.5">
+    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0"></span>
+    <span id="toastMessage">Saved!</span>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- PORTAL 1: CUSTOMER APP                                                -->
+  <!-- ===================================================================== -->
+  <main id="portalCustomer" class="max-w-7xl mx-auto px-4 py-6 space-y-8">
+
+    <!-- Pass & Pricing Status Banner -->
+    <section class="bg-gradient-to-r from-slate-900 via-slate-900 to-emerald-950 text-white rounded-3xl p-5 sm:p-7 border border-slate-800 shadow-lg flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+      <div class="space-y-2 max-w-2xl">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[11px] font-bold">
+            Zero Minimum Order
+          </span>
+          <span id="passValidityBadge" class="px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/30 text-amber-200 text-[11px] font-bold">
+            No ₹299 Pass • Regular Prices Only
+          </span>
+        </div>
+        <h1 class="font-display text-2xl sm:text-3xl font-extrabold">
+          Direct Wholesale Rates — Or Order Free at Regular Price
+        </h1>
+        <p class="text-xs sm:text-sm text-slate-300">
+          Order without paying ₹299 at <strong>Regular Price</strong>. Activate the <strong>₹299 Pass (30 days)</strong> for <strong>299 instant points</strong> (10 pts auto-redeem per ₹100) and enjoy <strong>Wholesale Prices</strong> for 30 days even at 0 points!
+        </p>
+      </div>
+
+      <div class="bg-white/5 border border-white/10 rounded-2xl p-4 sm:p-5 min-w-[280px] space-y-3">
+        <div class="flex justify-between items-center text-xs">
+          <span class="text-slate-300">Saathi Points Wallet:</span>
+          <span id="customerPointsDisplay" class="font-display text-lg font-extrabold text-emerald-400">0 pts</span>
+        </div>
+        <div class="flex justify-between items-center text-xs">
+          <span class="text-slate-300">Auto-Redeem Rule:</span>
+          <span class="font-bold text-amber-300">10 pts / ₹100</span>
+        </div>
+        <button onclick="activate299Pass()" class="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs sm:text-sm cursor-pointer transition-all">
+          Activate ₹299 Pass (+299 Pts)
+        </button>
+      </div>
+    </section>
+
+    <!-- Categories (All default to Coming Soon until stock is uploaded in Backend) -->
+    <section class="space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="font-display text-lg sm:text-xl font-extrabold text-slate-900">Categories & Live Database Stock</h2>
+        <span class="text-xs text-slate-500">Categories stay <strong>Coming Soon</strong> until stock is uploaded in Backend</span>
+      </div>
+      <div id="customerCategoryPills" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"></div>
+    </section>
+
+    <!-- Products + Live Map + Auto-Fill Checkout -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+
+      <div class="lg:col-span-8 space-y-6">
+        <div id="customerProductsContainer" class="grid grid-cols-1 sm:grid-cols-2 gap-4"></div>
+
+        <!-- Customer Orders & Live Delivery Map -->
+        <section class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="font-display text-lg font-extrabold text-slate-900">My Orders & Live Delivery Map</h3>
+              <p class="text-xs text-slate-500">Real-time agent GPS location & order status synced from database</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="syncFromDatabase()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold cursor-pointer">Refresh ↻</button>
+              <select id="customerOrderSelect" onchange="renderCustomerMap()" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-slate-50">
+                <option value="">No orders placed yet</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="liveTrackerMap"></div>
+          <div id="orderTrackingDetails" class="bg-slate-50 rounded-2xl p-4 border border-slate-200 text-xs text-slate-700 space-y-1">
+            Place an order to track live delivery coordinates and agent status.
+          </div>
+        </section>
+      </div>
+
+      <!-- Cart & Auto-Fill Address Checkout -->
+      <aside class="lg:col-span-4 bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-5 sticky top-20">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <h3 class="font-display text-lg font-extrabold text-slate-900">Your Cart</h3>
+          <span id="cartCountBadge" class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold">0 items</span>
+        </div>
+
+        <div id="cartItemsList" class="space-y-2.5 max-h-60 overflow-y-auto text-xs">
+          <p class="text-slate-400 text-center py-6">Your cart is empty.</p>
+        </div>
+
+        <!-- Auto-Filled Delivery Address Box -->
+        <div class="bg-slate-50 rounded-2xl p-3.5 border border-slate-200 space-y-2">
+          <div class="flex items-center justify-between">
+            <label for="checkoutAddress" class="text-xs font-extrabold text-slate-800">Delivery Address (Auto-Filled)</label>
+            <button onclick="openAuthModal()" class="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer">Edit Profile</button>
+          </div>
+          <textarea id="checkoutAddress" rows="2" placeholder="Sign up with Name, Mobile & Address to auto-fill..." class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <input type="text" id="checkoutName" placeholder="Customer Name" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs" />
+            <input type="tel" id="checkoutPhone" placeholder="Mobile Number" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs" />
+          </div>
+        </div>
+
+        <!-- Totals -->
+        <div class="space-y-1.5 text-xs border-t border-slate-100 pt-3">
+          <div class="flex justify-between text-slate-500">
+            <span>Pricing Mode:</span>
+            <span id="cartPricingMode" class="font-bold text-slate-800">Regular Price (No Pass)</span>
+          </div>
+          <div class="flex justify-between text-slate-700">
+            <span>Subtotal:</span>
+            <span id="cartSubtotal" class="font-bold">₹0</span>
+          </div>
+          <div class="flex justify-between text-amber-700">
+            <span>Points Auto-Redeemed (10/₹100):</span>
+            <span id="cartPointsDiscount" class="font-bold">- ₹0 (0 pts)</span>
+          </div>
+          <div class="flex justify-between text-sm font-extrabold text-slate-950 pt-2 border-t border-slate-200">
+            <span>Total Payable:</span>
+            <span id="cartTotalPayable" class="text-emerald-700">₹0</span>
+          </div>
+        </div>
+
+        <button onclick="placeCustomerOrder()" class="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-md cursor-pointer transition-all">
+          Place Order & Sync Stock to DB
+        </button>
+      </aside>
+    </div>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- PORTAL 2: BACKEND & CLOUD DATABASE DASHBOARD                          -->
+  <!-- ===================================================================== -->
+  <section id="portalAdmin" class="hidden max-w-7xl mx-auto px-4 py-6 space-y-6">
+    <div class="bg-slate-900 text-white rounded-3xl p-6 flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Backend & Cloud Database Dashboard</span>
+        <h2 class="font-display text-2xl font-extrabold mt-0.5">Live Stock Manager & Supabase Postgres Connection</h2>
+        <p class="text-xs sm:text-sm text-slate-300 mt-1">All categories start as <strong>Coming Soon</strong>. Upload stock here to activate categories and sync across all 3 portals.</p>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="syncFromDatabase()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer">Sync DB Now</button>
+        <button onclick="resetDemoState()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer">Reset All to Coming Soon</button>
+      </div>
+    </div>
+
+    <!-- Cloud Database Config Box -->
+    <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="font-display text-base sm:text-lg font-extrabold text-slate-900">Connect Live Cloud Database (Supabase Postgres)</h3>
+          <p class="text-xs text-slate-500">Enter your Supabase Project URL & Anon Key (or let Emergent auto-fill them) for multi-device real-time sync.</p>
+        </div>
+        <button onclick="toggleSqlSchema()" class="px-3 py-1.5 rounded-xl bg-slate-900 text-emerald-400 text-xs font-bold cursor-pointer">
+          View / Copy SQL Table Schema
+        </button>
+      </div>
+
+      <div id="sqlSchemaBox" class="hidden bg-slate-950 text-emerald-300 p-4 rounded-2xl text-[11px] font-mono overflow-x-auto">
+<pre>-- Run this once in Supabase SQL Editor:
+create table if not exists ws_products (
+  id text primary key,
+  category text not null,
+  name text not null,
+  regular integer not null,
+  wholesale integer not null,
+  stock integer not null default 0,
+  updated_at timestamptz default now()
+);
+
+create table if not exists ws_customers (
+  phone text primary key,
+  name text not null,
+  address text not null,
+  has_pass boolean default false,
+  pass_expiry bigint,
+  points integer default 0,
+  updated_at timestamptz default now()
+);
+
+create table if not exists ws_orders (
+  id text primary key,
+  customer_name text not null,
+  phone text,
+  address text not null,
+  items jsonb not null,
+  pricing_mode text not null,
+  points_redeemed integer default 0,
+  total_payable integer not null,
+  status text not null,
+  agent_lat double precision default 12.9716,
+  agent_lng double precision default 77.5946,
+  dest_lat double precision default 12.9784,
+  dest_lng double precision default 77.6408,
+  created_at timestamptz default now()
+);</pre>
+      </div>
+
+      <form onsubmit="saveDatabaseConfig(event)" class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+        <div class="md:col-span-5">
+          <label class="block text-xs font-bold text-slate-700 mb-1">Supabase Project URL</label>
+          <input type="url" id="sbUrlInput" placeholder="https://your-project.supabase.co" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+        </div>
+        <div class="md:col-span-5">
+          <label class="block text-xs font-bold text-slate-700 mb-1">Supabase Anon Public Key</label>
+          <input type="text" id="sbKeyInput" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+        </div>
+        <div class="md:col-span-2">
+          <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs cursor-pointer">
+            Connect DB
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Upload Stock Form -->
+      <form onsubmit="uploadStockItem(event)" class="lg:col-span-5 bg-white rounded-3xl border border-slate-200 p-6 space-y-4 shadow-xs">
+        <h3 class="font-display text-lg font-extrabold text-slate-900">Upload Stock to Category</h3>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Category</label>
+          <select id="adminCategory" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white"></select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Product Name</label>
+          <input type="text" id="adminProdName" required placeholder="e.g., Sona Masoori Rice 5kg" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs" />
+        </div>
+
+        <div class="grid grid-cols-3 gap-2.5">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Regular (₹)</label>
+            <input type="number" id="adminRegularPrice" required min="1" placeholder="400" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Wholesale (₹)</label>
+            <input type="number" id="adminWholesalePrice" required min="1" placeholder="300" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Stock Qty</label>
+            <input type="number" id="adminStockQty" required min="1" placeholder="50" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+          </div>
+        </div>
+
+        <button type="submit" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs sm:text-sm cursor-pointer">
+          Save Stock & Activate Category
+        </button>
+      </form>
+
+      <!-- Live Stock Table -->
+      <div class="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-6 space-y-4 shadow-xs">
+        <h3 class="font-display text-lg font-extrabold text-slate-900">Category Status & Auto-Updating Stock</h3>
+        <div id="adminCategoriesSummary" class="flex flex-wrap gap-2 text-xs"></div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 text-slate-500">
+                <th class="py-2 pr-2">Product</th>
+                <th class="py-2 px-2">Category</th>
+                <th class="py-2 px-2">Regular</th>
+                <th class="py-2 px-2">Wholesale</th>
+                <th class="py-2 px-2">Live Stock</th>
+                <th class="py-2 pl-2 text-right">+10 Stock</th>
+              </tr>
+            </thead>
+            <tbody id="adminStockTableBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- PORTAL 3: DELIVERY AGENT APP & DASHBOARD                              -->
+  <!-- ===================================================================== -->
+  <section id="portalDelivery" class="hidden max-w-7xl mx-auto px-4 py-6 space-y-6">
+    <div class="bg-slate-900 text-white rounded-3xl p-6 flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <span class="text-xs font-bold uppercase tracking-wider text-amber-400">Delivery Agent App & Dashboard</span>
+        <h2 class="font-display text-2xl font-extrabold mt-0.5">Live Orders, Status Updates & GPS Tracker</h2>
+        <p class="text-xs sm:text-sm text-slate-300 mt-1">Share live GPS or update delivery statuses—syncs immediately to the database and Customer Map.</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button onclick="pushRealDeviceGps()" class="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs cursor-pointer">
+          Send My Live Phone GPS 📡
+        </button>
+        <button onclick="simulateAgentStep()" class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs cursor-pointer">
+          Move Agent Closer (Demo Step) 📍
+        </button>
+      </div>
+    </div>
+
+    <div id="deliveryOrdersList" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- SIGN UP / PROFILE MODAL (Name + Mobile + Address with Auto-Fill)      -->
+  <!-- ===================================================================== -->
+  <div id="authModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4">
+    <div onclick="closeAuthModal()" class="fixed inset-0 bg-slate-950/70 backdrop-blur-xs"></div>
+    <form onsubmit="saveUserProfile(event)" class="relative z-10 bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 border border-slate-200 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-display text-xl font-extrabold text-slate-900">Sign Up / Auto-Fill Address</h3>
+        <button type="button" onclick="closeAuthModal()" class="w-8 h-8 rounded-lg bg-slate-100 font-bold text-slate-600 cursor-pointer">✕</button>
+      </div>
+      <p class="text-xs text-slate-500">Save your Name, Mobile Number, and Address once—stored in the database and auto-filled across checkout & delivery.</p>
+
+      <div>
+        <label class="block text-xs font-bold text-slate-700 mb-1">Full Name *</label>
+        <input type="text" id="profileName" required placeholder="e.g., Arjun Rao" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs" />
+      </div>
+
+      <div>
+        <label class="block text-xs font-bold text-slate-700 mb-1">Mobile Number *</label>
+        <input type="tel" id="profilePhone" required placeholder="e.g., 9876543210" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs" />
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <label class="block text-xs font-bold text-slate-700">Delivery Address *</label>
+          <button type="button" onclick="autoDetectLocation()" class="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer">
+            Auto-Detect GPS Address
+          </button>
+        </div>
+        <textarea id="profileAddress" rows="2" required placeholder="Flat / House No, Street, Area, City, Pincode" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs"></textarea>
+      </div>
+
+      <button type="submit" class="w-full py-3 rounded-xl bg-slate-950 hover:bg-emerald-700 text-white font-extrabold text-sm cursor-pointer">
+        Save to Database & Auto-Fill
+      </button>
+    </form>
+  </div>
+
+  <script>
+    // Optional: Pre-fill your Supabase URL & Anon Key here or via the Backend Dashboard UI
+    const PRESET_SUPABASE_URL = "";
+    const PRESET_SUPABASE_ANON_KEY = "";
+
+    const CATEGORIES = [
+      "Groceries & Staples",
+      "Dairy & Fresh",
+      "Electronics & Chargers",
+      "Home & Kitchen",
+      "Personal Care",
+      "Fashion & Lifestyle"
+    ];
+
+    const DEFAULT_STATE = {
+      user: {
+        name: "Guest Customer",
+        phone: "",
+        address: "",
+        hasPass: false,
+        passExpiry: null,
+        points: 0
+      },
+      products: [], // Empty -> all categories start as "Coming Soon" until stock is uploaded
+      cart: [],
+      orders: []
+    };
+
+    let state = loadLocalState();
+    let supabaseClient = null;
+    let selectedCategory = CATEGORIES[0];
+    let mapInstance = null;
+    let agentMarker = null;
+    let destMarker = null;
+
+    function loadLocalState() {
+      try {
+        const raw = localStorage.getItem("wholesale_saathi_db_state");
+        return raw ? JSON.parse(raw) : structuredClone(DEFAULT_STATE);
+      } catch {
+        return structuredClone(DEFAULT_STATE);
+      }
+    }
+
+    function persistLocalState() {
+      localStorage.setItem("wholesale_saathi_db_state", JSON.stringify(state));
+      renderAll();
+    }
+
+    function initDatabaseClient() {
+      const url = localStorage.getItem("ws_sb_url") || PRESET_SUPABASE_URL;
+      const key = localStorage.getItem("ws_sb_key") || PRESET_SUPABASE_ANON_KEY;
+      document.getElementById("sbUrlInput").value = url;
+      document.getElementById("sbKeyInput").value = key;
+
+      if (url && key && window.supabase) {
+        supabaseClient = window.supabase.createClient(url, key);
+        const ind = document.getElementById("dbModeIndicator");
+        ind.textContent = "DB Mode: Live Cloud Postgres Connected ●";
+        ind.className = "block text-[10px] text-emerald-400 font-bold";
+        syncFromDatabase();
+      }
+    }
+
+    function saveDatabaseConfig(e) {
+      e.preventDefault();
+      const url = document.getElementById("sbUrlInput").value.trim();
+      const key = document.getElementById("sbKeyInput").value.trim();
+      localStorage.setItem("ws_sb_url", url);
+      localStorage.setItem("ws_sb_key", key);
+      initDatabaseClient();
+      showToast("Cloud Database credentials saved & synced!");
+    }
+
+    function toggleSqlSchema() {
+      document.getElementById("sqlSchemaBox").classList.toggle("hidden");
+    }
+
+    async function syncFromDatabase() {
+      if (!supabaseClient) {
+        renderAll();
+        return;
+      }
+      try {
+        const { data: prods } = await supabaseClient.from("ws_products").select("*");
+        if (prods) state.products = prods;
+
+        const { data: ords } = await supabaseClient.from("ws_orders").select("*").order("created_at", { ascending: false });
+        if (ords) {
+          state.orders = ords.map(o => ({
+            id: o.id,
+            customerName: o.customer_name,
+            phone: o.phone,
+            address: o.address,
+            items: o.items || [],
+            pricingMode: o.pricing_mode,
+            pointsRedeemed: o.points_redeemed,
+            totalPayable: o.total_payable,
+            status: o.status,
+            agentCoords: [o.agent_lat, o.agent_lng],
+            destCoords: [o.dest_lat, o.dest_lng]
+          }));
+        }
+
+        if (state.user.phone) {
+          const { data: cust } = await supabaseClient.from("ws_customers").select("*").eq("phone", state.user.phone).maybeSingle();
+          if (cust) {
+            state.user.name = cust.name;
+            state.user.address = cust.address;
+            state.user.hasPass = cust.has_pass;
+            state.user.passExpiry = cust.pass_expiry;
+            state.user.points = cust.points;
+          }
+        }
+        persistLocalState();
+        renderCustomerMap();
+      } catch (err) {
+        console.warn("DB sync fallback to local:", err);
+      }
+    }
+
+    async function dbUpsertCustomer() {
+      persistLocalState();
+      if (!supabaseClient || !state.user.phone) return;
+      await supabaseClient.from("ws_customers").upsert({
+        phone: state.user.phone,
+        name: state.user.name,
+        address: state.user.address,
+        has_pass: state.user.hasPass,
+        pass_expiry: state.user.passExpiry,
+        points: state.user.points
+      });
+    }
+
+    async function dbUpsertProduct(prod) {
+      persistLocalState();
+      if (!supabaseClient) return;
+      await supabaseClient.from("ws_products").upsert({
+        id: prod.id,
+        category: prod.category,
+        name: prod.name,
+        regular: prod.regular,
+        wholesale: prod.wholesale,
+        stock: prod.stock
+      });
+    }
+
+    async function dbUpsertOrder(ord) {
+      persistLocalState();
+      if (!supabaseClient) return;
+      await supabaseClient.from("ws_orders").upsert({
+        id: ord.id,
+        customer_name: ord.customerName,
+        phone: ord.phone,
+        address: ord.address,
+        items: ord.items,
+        pricing_mode: ord.pricingMode,
+        points_redeemed: ord.pointsRedeemed,
+        total_payable: ord.totalPayable,
+        status: ord.status,
+        agent_lat: ord.agentCoords[0],
+        agent_lng: ord.agentCoords[1],
+        dest_lat: ord.destCoords[0],
+        dest_lng: ord.destCoords[1]
+      });
+    }
+
+    function resetDemoState() {
+      state = structuredClone(DEFAULT_STATE);
+      persistLocalState();
+      showToast("All categories reset to Coming Soon.");
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toastBanner");
+      document.getElementById("toastMessage").textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.add("hidden"), 2800);
+    }
+
+    function switchPortal(portal) {
+      ["customer", "admin", "delivery"].forEach(p => {
+        document.getElementById("portal" + p[0].toUpperCase() + p.slice(1)).classList.toggle("hidden", p !== portal);
+        const tab = document.getElementById("tab" + p[0].toUpperCase() + p.slice(1));
+        tab.className = p === portal
+          ? "px-3 py-1.5 rounded-lg text-xs font-extrabold bg-emerald-500 text-slate-950 cursor-pointer"
+          : "px-3 py-1.5 rounded-lg text-xs font-bold text-slate-300 hover:text-white cursor-pointer";
+      });
+      if (portal === "customer") setTimeout(renderCustomerMap, 100);
+    }
+
+    // Auth & Auto-Fill Address
+    function openAuthModal() {
+      document.getElementById("profileName").value = state.user.name === "Guest Customer" ? "" : state.user.name;
+      document.getElementById("profilePhone").value = state.user.phone || "";
+      document.getElementById("profileAddress").value = state.user.address || "";
+      document.getElementById("authModal").classList.remove("hidden");
+      document.getElementById("authModal").classList.add("flex");
+    }
+
+    function closeAuthModal() {
+      document.getElementById("authModal").classList.add("hidden");
+      document.getElementById("authModal").classList.remove("flex");
+    }
+
+    function autoDetectLocation() {
+      const addrField = document.getElementById("profileAddress");
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          pos => {
+            addrField.value = `GPS (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}), Bengaluru, KA`;
+            showToast("GPS coordinates auto-filled!");
+          },
+          () => {
+            addrField.value = "12th Main Road, Indiranagar, Bengaluru, Karnataka 560038";
+            showToast("Address auto-filled.");
+          }
+        );
+      } else {
+        addrField.value = "12th Main Road, Indiranagar, Bengaluru, Karnataka 560038";
+      }
+    }
+
+    async function saveUserProfile(e) {
+      e.preventDefault();
+      state.user.name = document.getElementById("profileName").value.trim();
+      state.user.phone = document.getElementById("profilePhone").value.trim();
+      state.user.address = document.getElementById("profileAddress").value.trim();
+      await dbUpsertCustomer();
+      closeAuthModal();
+      showToast("Customer saved to database & address auto-filled!");
+    }
+
+    async function activate299Pass() {
+      state.user.hasPass = true;
+      state.user.passExpiry = Date.now() + 30 * 24 * 60 * 60 * 1000;
+      state.user.points = 299;
+      await dbUpsertCustomer();
+      showToast("₹299 Pass Activated! 299 Instant Points saved to DB.");
+    }
+
+    function isPassActive() {
+      if (!state.user.hasPass) return false;
+      if (state.user.passExpiry && Date.now() > state.user.passExpiry) {
+        state.user.hasPass = false;
+        return false;
+      }
+      return true;
+    }
+
+    async function uploadStockItem(e) {
+      e.preventDefault();
+      const prod = {
+        id: "prod_" + Date.now(),
+        category: document.getElementById("adminCategory").value,
+        name: document.getElementById("adminProdName").value.trim(),
+        regular: parseInt(document.getElementById("adminRegularPrice").value, 10),
+        wholesale: parseInt(document.getElementById("adminWholesalePrice").value, 10),
+        stock: parseInt(document.getElementById("adminStockQty").value, 10)
+      };
+      state.products.push(prod);
+      await dbUpsertProduct(prod);
+
+      document.getElementById("adminProdName").value = "";
+      document.getElementById("adminRegularPrice").value = "";
+      document.getElementById("adminWholesalePrice").value = "";
+      document.getElementById("adminStockQty").value = "";
+      showToast(`Published "${prod.name}" to database!`);
+    }
+
+    async function addStock(prodId, qty) {
+      const p = state.products.find(x => x.id === prodId);
+      if (p) {
+        p.stock += qty;
+        await dbUpsertProduct(p);
+        showToast(`Added +${qty} stock to ${p.name}.`);
+      }
+    }
+
+    function addToCart(prodId) {
+      const prod = state.products.find(p => p.id === prodId);
+      if (!prod || prod.stock <= 0) return showToast("Out of stock!");
+      const existing = state.cart.find(c => c.id === prodId);
+      if ((existing ? existing.qty : 0) + 1 > prod.stock) return showToast(`Only ${prod.stock} left.`);
+      if (existing) existing.qty += 1;
+      else state.cart.push({ id: prod.id, qty: 1 });
+      persistLocalState();
+      showToast(`Added ${prod.name} to cart.`);
+    }
+
+    async function placeCustomerOrder() {
+      if (state.cart.length === 0) return showToast("Cart is empty.");
+      const address = document.getElementById("checkoutAddress").value.trim();
+      const name = document.getElementById("checkoutName").value.trim() || state.user.name;
+      const phone = document.getElementById("checkoutPhone").value.trim() || state.user.phone;
+      if (!address) return showToast("Please enter or auto-fill a delivery address.");
+
+      const passActive = isPassActive();
+      let subtotal = 0;
+      const itemsSummary = [];
+
+      for (const item of state.cart) {
+        const prod = state.products.find(p => p.id === item.id);
+        if (!prod || prod.stock < item.qty) return showToast("Insufficient stock.");
+        prod.stock -= item.qty;
+        await dbUpsertProduct(prod);
+        const unitPrice = passActive ? prod.wholesale : prod.regular;
+        subtotal += unitPrice * item.qty;
+        itemsSummary.push(`${prod.name} x${item.qty} (@₹${unitPrice})`);
+      }
+
+      let pointsRedeemed = 0;
+      if (passActive && state.user.points > 0) {
+        const eligiblePts = Math.floor(subtotal / 100) * 10;
+        pointsRedeemed = Math.min(state.user.points, eligiblePts);
+        state.user.points -= pointsRedeemed;
+        await dbUpsertCustomer();
+      }
+
+      const ord = {
+        id: "ORD-" + Math.floor(1000 + Math.random() * 9000),
+        customerName: name,
+        phone,
+        address,
+        items: itemsSummary,
+        pricingMode: passActive ? "Wholesale (Pass)" : "Regular Price (No Pass)",
+        pointsRedeemed,
+        totalPayable: Math.max(0, subtotal - pointsRedeemed),
+        status: "Assigned to Delivery Agent",
+        agentCoords: [12.9716, 77.5946],
+        destCoords: [12.9784, 77.6408]
+      };
+
+      state.orders.unshift(ord);
+      state.cart = [];
+      await dbUpsertOrder(ord);
+      showToast(`Order ${ord.id} saved & stock auto-updated in DB!`);
+      setTimeout(renderCustomerMap, 100);
+    }
+
+    async function updateOrderStatus(orderId, newStatus) {
+      const ord = state.orders.find(o => o.id === orderId);
+      if (ord) {
+        ord.status = newStatus;
+        await dbUpsertOrder(ord);
+        showToast(`${orderId} → ${newStatus}`);
+      }
+    }
+
+    async function simulateAgentStep() {
+      if (state.orders.length === 0) return showToast("No active orders.");
+      const ord = state.orders[0];
+      ord.agentCoords[0] += (ord.destCoords[0] - ord.agentCoords[0]) * 0.25;
+      ord.agentCoords[1] += (ord.destCoords[1] - ord.agentCoords[1]) * 0.25;
+      ord.status = "Out for Delivery (Live GPS)";
+      await dbUpsertOrder(ord);
+      showToast(`Live GPS synced for ${ord.id}`);
+      renderCustomerMap();
+    }
+
+    function pushRealDeviceGps() {
+      if (state.orders.length === 0) return showToast("No active orders.");
+      if (!navigator.geolocation) return showToast("GPS not supported on this device.");
+      navigator.geolocation.getCurrentPosition(async pos => {
+        const ord = state.orders[0];
+        ord.agentCoords = [pos.coords.latitude, pos.coords.longitude];
+        ord.status = "Out for Delivery (Live GPS)";
+        await dbUpsertOrder(ord);
+        showToast("Real device GPS pushed to Customer Map!");
+        renderCustomerMap();
+      });
+    }
+
+    function renderAll() {
+      const passActive = isPassActive();
+      document.getElementById("headerUserName").textContent = state.user.name || "Guest";
+      const badge = document.getElementById("headerPassStatus");
+      if (passActive) {
+        badge.textContent = "₹299 Pass Active";
+        badge.className = "px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500 text-slate-950";
+        document.getElementById("passValidityBadge").textContent = "₹299 Pass Active (30 Days) • Wholesale Unlocked";
+      } else {
+        badge.textContent = "Regular (₹0)";
+        badge.className = "px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-800 text-slate-300";
+        document.getElementById("passValidityBadge").textContent = "No ₹299 Pass • Regular Prices Only";
+      }
+
+      document.getElementById("customerPointsDisplay").textContent = `${state.user.points} pts`;
+
+      const addrInput = document.getElementById("checkoutAddress");
+      const nameInput = document.getElementById("checkoutName");
+      const phoneInput = document.getElementById("checkoutPhone");
+      if (!addrInput.value && state.user.address) addrInput.value = state.user.address;
+      if (!nameInput.value && state.user.name !== "Guest Customer") nameInput.value = state.user.name;
+      if (!phoneInput.value && state.user.phone) phoneInput.value = state.user.phone;
+
+      document.getElementById("customerCategoryPills").innerHTML = CATEGORIES.map(cat => {
+        const hasStock = state.products.some(p => p.category === cat && p.stock > 0);
+        const active = cat === selectedCategory;
+        return `
+          <button onclick="selectedCategory='${cat}'; renderAll();" class="whitespace-nowrap px-4 py-2 rounded-xl text-xs font-extrabold cursor-pointer flex items-center gap-2 ${
+            active ? "bg-slate-950 text-white" : "bg-white border border-slate-200 text-slate-700 hover:border-emerald-500"
+          }">
+            <span>${cat}</span>
+            <span class="px-1.5 py-0.5 rounded text-[10px] ${hasStock ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}">
+              ${hasStock ? "Live Stock" : "Coming Soon"}
+            </span>
+          </button>
+        `;
+      }).join("");
+
+      const catProducts = state.products.filter(p => p.category === selectedCategory && p.stock > 0);
+      const prodContainer = document.getElementById("customerProductsContainer");
+      if (catProducts.length === 0) {
+        prodContainer.innerHTML = `
+          <div class="sm:col-span-2 bg-white rounded-3xl border border-dashed border-amber-300 p-8 text-center space-y-2">
+            <span class="inline-block px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-extrabold">Coming Soon</span>
+            <h3 class="font-display text-xl font-extrabold text-slate-900">${selectedCategory} — Stock Arriving Soon</h3>
+            <p class="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
+              Upload stock for this category in the <strong>Backend & DB</strong> tab to go live automatically.
+            </p>
+          </div>
+        `;
+      } else {
+        prodContainer.innerHTML = catProducts.map(p => {
+          const shownPrice = passActive ? p.wholesale : p.regular;
+          return `
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col justify-between space-y-3 shadow-2xs">
+              <div>
+                <div class="flex items-center justify-between text-[11px] font-bold mb-1">
+                  <span class="text-emerald-700">Stock: ${p.stock} left</span>
+                  <span class="text-slate-400">Regular: ₹${p.regular} | Wholesale: ₹${p.wholesale}</span>
+                </div>
+                <h4 class="font-display font-extrabold text-slate-900 text-sm sm:text-base">${p.name}</h4>
+              </div>
+              <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+                <div>
+                  <span class="font-display text-lg font-extrabold text-slate-950">₹${shownPrice}</span>
+                  <span class="block text-[10px] font-semibold ${passActive ? "text-emerald-700" : "text-slate-500"}">
+                    ${passActive ? "Member Wholesale Rate" : "Regular Price (No ₹299 Pass)"}
+                  </span>
+                </div>
+                <button onclick="addToCart('${p.id}')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">
+                  + Add
+                </button>
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
+
+      const cartEl = document.getElementById("cartItemsList");
+      let subtotal = 0;
+      let totalQty = 0;
+      if (state.cart.length === 0) {
+        cartEl.innerHTML = `<p class="text-slate-400 text-center py-6">Your cart is empty.</p>`;
+      } else {
+        cartEl.innerHTML = state.cart.map(item => {
+          const p = state.products.find(x => x.id === item.id);
+          if (!p) return "";
+          const unit = passActive ? p.wholesale : p.regular;
+          subtotal += unit * item.qty;
+          totalQty += item.qty;
+          return `
+            <div class="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/70">
+              <div>
+                <p class="font-bold text-slate-800">${p.name}</p>
+                <p class="text-[11px] text-slate-500">₹${unit} × ${item.qty}</p>
+              </div>
+              <span class="font-extrabold text-slate-900">₹${unit * item.qty}</span>
+            </div>
+          `;
+        }).join("");
+      }
+
+      const ptsRedeemable = passActive && state.user.points > 0
+        ? Math.min(state.user.points, Math.floor(subtotal / 100) * 10)
+        : 0;
+      const totalPayable = Math.max(0, subtotal - ptsRedeemable);
+
+      document.getElementById("cartCountBadge").textContent = `${totalQty} items`;
+      document.getElementById("cartPricingMode").textContent = passActive ? "Wholesale Price (₹299 Pass)" : "Regular Price Only";
+      document.getElementById("cartSubtotal").textContent = `₹${subtotal}`;
+      document.getElementById("cartPointsDiscount").textContent = `- ₹${ptsRedeemable} (${ptsRedeemable} pts)`;
+      document.getElementById("cartTotalPayable").textContent = `₹${totalPayable}`;
+
+      const adminCatSel = document.getElementById("adminCategory");
+      if (adminCatSel.options.length === 0) {
+        adminCatSel.innerHTML = CATEGORIES.map(c => `<option value="${c}">${c}</option>`).join("");
+      }
+
+      document.getElementById("adminCategoriesSummary").innerHTML = CATEGORIES.map(c => {
+        const liveCount = state.products.filter(p => p.category === c && p.stock > 0).length;
+        return `<span class="px-2.5 py-1 rounded-lg font-bold ${liveCount > 0 ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}">${c}: ${liveCount > 0 ? "Live" : "Coming Soon"}</span>`;
+      }).join("");
+
+      document.getElementById("adminStockTableBody").innerHTML = state.products.length === 0
+        ? `<tr><td colspan="6" class="py-6 text-center text-slate-400">No stock uploaded yet. All categories are Coming Soon.</td></tr>`
+        : state.products.map(p => `
+          <tr>
+            <td class="py-2.5 pr-2 font-bold text-slate-900">${p.name}</td>
+            <td class="py-2.5 px-2 text-slate-600">${p.category}</td>
+            <td class="py-2.5 px-2">₹${p.regular}</td>
+            <td class="py-2.5 px-2 font-bold text-emerald-700">₹${p.wholesale}</td>
+            <td class="py-2.5 px-2 font-extrabold">${p.stock}</td>
+            <td class="py-2.5 pl-2 text-right">
+              <button onclick="addStock('${p.id}', 10)" class="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-bold cursor-pointer">+10</button>
+            </td>
+          </tr>
+        `).join("");
+
+      const ordSel = document.getElementById("customerOrderSelect");
+      ordSel.innerHTML = state.orders.length > 0
+        ? state.orders.map(o => `<option value="${o.id}">${o.id} — ${o.status}</option>`).join("")
+        : `<option value="">No orders placed yet</option>`;
+
+      document.getElementById("deliveryOrdersList").innerHTML = state.orders.length === 0
+        ? `<div class="md:col-span-2 bg-white rounded-3xl border border-slate-200 p-8 text-center text-xs text-slate-500">No active orders yet.</div>`
+        : state.orders.map(o => `
+          <div class="bg-white rounded-3xl border border-slate-200 p-5 space-y-3 shadow-2xs">
+            <div class="flex items-center justify-between">
+              <span class="font-display font-extrabold text-slate-900">${o.id}</span>
+              <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-extrabold">${o.status}</span>
+            </div>
+            <p class="text-xs text-slate-700"><strong>Customer:</strong> ${o.customerName} (${o.phone || "No phone"})</p>
+            <p class="text-xs text-slate-700"><strong>Address:</strong> ${o.address}</p>
+            <p class="text-xs text-slate-500"><strong>Items:</strong> ${o.items.join(", ")}</p>
+            <p class="text-xs font-bold text-slate-900">Payable: ₹${o.totalPayable} • ${o.pricingMode}</p>
+            <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+              <button onclick="updateOrderStatus('${o.id}', 'Picked Up')" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold cursor-pointer">Picked Up</button>
+              <button onclick="updateOrderStatus('${o.id}', 'Out for Delivery')" class="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold cursor-pointer">Out for Delivery</button>
+              <button onclick="updateOrderStatus('${o.id}', 'Delivered')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">Delivered</button>
+            </div>
+          </div>
+        `).join("");
+    }
+
+    function renderCustomerMap() {
+      const el = document.getElementById("liveTrackerMap");
+      if (!el || typeof L === "undefined") return;
+
+      const selectedId = document.getElementById("customerOrderSelect").value;
+      const ord = state.orders.find(o => o.id === selectedId) || state.orders[0];
+
+      if (!mapInstance) {
+        mapInstance = L.map("liveTrackerMap").setView([12.974, 77.615], 13);
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          attribution: "&copy; OpenStreetMap"
+        }).addTo(mapInstance);
+      }
+
+      if (!ord) {
+        document.getElementById("orderTrackingDetails").innerHTML = "Place an order to see live delivery coordinates, agent status, and delivery address.";
+        return;
+      }
+
+      if (agentMarker) mapInstance.removeLayer(agentMarker);
+      if (destMarker) mapInstance.removeLayer(destMarker);
+
+      agentMarker = L.circleMarker(ord.agentCoords, { radius: 9, color: "#059669", fillOpacity: 0.9 })
+        .addTo(mapInstance).bindPopup(`Delivery Agent (${ord.id})`);
+      destMarker = L.circleMarker(ord.destCoords, { radius: 9, color: "#e11d48", fillOpacity: 0.9 })
+        .addTo(mapInstance).bindPopup(`Customer: ${ord.address}`);
+
+      mapInstance.setView(ord.agentCoords, 13);
+      document.getElementById("orderTrackingDetails").innerHTML = `
+        <p><strong>Order:</strong> ${ord.id} • <strong>Status:</strong> <span class="text-emerald-700 font-bold">${ord.status}</span></p>
+        <p><strong>Delivery Address:</strong> ${ord.address}</p>
+        <p><strong>Agent Live Coords:</strong> ${ord.agentCoords[0].toFixed(4)}, ${ord.agentCoords[1].toFixed(4)}</p>
+      `;
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+      initDatabaseClient();
+      renderAll();
+      setTimeout(renderCustomerMap, 200);
+    });
+  </script>
+</body>
+</html>
