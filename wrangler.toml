@@ -1,0 +1,18 @@
+name = "wholesale-saathi"
+main = "worker/index.js"
+compatibility_date = "2026-12-15"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "wholesale-saathi-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[vars]
+APP_NAME = "WHOLESALE SAATHI"
+DEFAULT_STATE = "Karnataka"
